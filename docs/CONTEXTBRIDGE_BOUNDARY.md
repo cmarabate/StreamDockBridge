@@ -170,6 +170,37 @@ launch, AgentOS mutation, or any action authority. Snapshots expose bounded
 context metadata only — never bridge secrets, credentials, cookies, browser
 history, or page-body content.
 
+## Downstream consumer: foreground browser join (E3)
+
+`packages/service/src/foregroundBrowserJoin.ts` is a **consumer** of the
+snapshot, not part of ContextBridge. ContextBridge still does not know OS
+foreground and never imports it. The join takes the actual foreground window
+(`foregroundWindow.ts`: HWND, PID, process image, never the title), one
+snapshot read through the authenticated route (`contextSnapshotClient.ts`), and
+a second foreground sample, then decides:
+
+- **joined** only when the foreground process maps to a browser family, exactly
+  one connected source of that family is in `sources` (any role counts toward
+  the total), that source may publish PAGE, and `channels.page` is fresh and
+  owned by that source at that connection generation;
+- **ambiguous** when two or more connected sources share the family — two
+  profiles are two sources, and the family cannot say which owns the window;
+- **unavailable** otherwise: no foreground, a non-browser or unmatched family,
+  no or unreadable snapshot, samples more than 2 s apart, the foreground
+  changing during the read, a role that cannot publish PAGE, no PAGE, an owner
+  mismatch, or a stale PAGE.
+
+Several windows of one profile are one source and never cause ambiguity; PAGE
+is that profile's last-focused window. The join reads no title, URL, hostname
+or provider id to decide anything, emits no `registryKey`, and does not touch
+AgentOS. `scripts/diagnoseForegroundBrowserJoin.js` runs it live, or against a
+self-hosted loopback copy of the service, and prints redacted evidence only.
+
+Limits that remain: a browser profile *without* the extension is invisible to
+the inventory, so the family count cannot include it; and an unrecognised
+Chromium browser reports itself as `chrome`. So the join can narrow to "exactly
+one known source" but can never prove which profile owns the window.
+
 ## Next (CB-0B)
 
 Wire one real consumer to `GET /contextbridge/v1/snapshot` and let it own the
